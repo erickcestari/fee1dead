@@ -1,0 +1,18 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "numes": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Numes.ai",
+      "options": {
+        "baseURL": "https://api.numes.ai/api/v1",
+        "apiKey": "{env:NUMES_API_KEY}"
+      },
+      "models": {
+        "replace-with-model-id": {
+          "name": "Replace with model name"
+        }
+      }
+    }
+  }
+}

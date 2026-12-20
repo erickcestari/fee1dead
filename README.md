@@ -35,8 +35,9 @@ docker run --rm --cap-add=NET_ADMIN \
 ```
 
 Authenticate with `ANTHROPIC_API_KEY`, or on a Pro or Max plan with the
-`CLAUDE_CODE_OAUTH_TOKEN` that `claude setup-token` prints. The `just` recipes
-forward whichever is set, including from `.env`.
+`CLAUDE_CODE_OAUTH_TOKEN` that `claude setup-token` prints. For Numes.ai through
+opencode, set `NUMES_API_KEY`. The `just` recipes forward whichever is set,
+including from `.env`.
 
 The image ships Claude Code, opencode, Go, Python with uv, and build-essential,
 so hunters can build PoCs. A toolchain that fetches at run time needs its hosts
@@ -169,6 +170,57 @@ For opencode:
   provider's API host.
 - opencode handles its own auth: an API key in the environment, or
   `~/.local/share/opencode`, which the `just` recipes mount.
+
+#### Numes.ai
+
+Numes.ai can be used through opencode's OpenAI-compatible provider; fee1dead
+uses the existing opencode adapter. Start from
+[`config/opencode.numes.example.json`](config/opencode.numes.example.json),
+replace `replace-with-model-id` and its display name with a model available to
+your account, then mount a directory containing that file as `opencode.json`.
+The provider name in that config is `numes`, so the provider-qualified model
+id in the harness must be `numes/<your-model-id>`:
+
+```toml
+[provider]
+default = "opencode"
+
+[providers.opencode]
+type = "opencode"
+model = "numes/replace-with-model-id" # use the same id as the JSON model key
+auto = true
+```
+
+Set the API key in the host environment, not in either config file:
+
+```sh
+export NUMES_API_KEY='your-api-key'
+```
+
+The `just` recipes forward `NUMES_API_KEY` when set (including via the
+untracked `.env` file). To use a custom opencode config with Docker, prepare a
+separate config directory containing `opencode.json` and mount that directory
+read-only at OpenCode's config location. For example:
+
+```sh
+mkdir -p /tmp/numes-opencode
+cp config/opencode.numes.example.json /tmp/numes-opencode/opencode.json
+# Edit /tmp/numes-opencode/opencode.json to set your model id and display name.
+```
+
+Add these options to the normal `docker run` command:
+
+```sh
+-e NUMES_API_KEY \
+-v "$(realpath /tmp/numes-opencode)":/home/agent/.config/opencode:ro
+```
+
+The mounted directory must contain `opencode.json`; start with the example
+above rather than mounting personal OpenCode credentials. For runs using the
+Numes endpoint, add `"api.numes.ai"` to `[firewall].allow` alongside the
+usual OpenCode hosts (`models.dev`, `registry.npmjs.org`, and `opencode.ai`).
+No API request is needed to validate these configs; `fee1dead check` only
+validates the harness TOML.
 
 | | claude-code | opencode |
 |-|-------------|----------|
