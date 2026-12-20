@@ -4,6 +4,7 @@
 set dotenv-load := true
 
 image := "fee1dead"
+rust_image := "fee1dead-rust"
 # Mounted read-only at /work/target.
 target := justfile_directory() / "target-repo"
 # Mounted at /work/out.
@@ -47,6 +48,28 @@ image:
       --build-arg HOST_GID="$(id -g)" \
       --build-arg FEE1DEAD_SHA="$(git rev-parse HEAD)$(git diff --quiet HEAD -- src prompts schema Cargo.toml Cargo.lock || echo -dirty)" \
       -f docker/Dockerfile .
+
+# Build the optional Rust runtime; `just image` remains Go-only by default.
+image-rust:
+    docker build --target runtime-rust -t {{rust_image}} \
+      --build-arg HOST_UID="$(id -u)" \
+      --build-arg HOST_GID="$(id -g)" \
+      --build-arg FEE1DEAD_SHA="$(git rev-parse HEAD)$(git diff --quiet HEAD -- src prompts schema Cargo.toml Cargo.lock || echo -dirty)" \
+      -f docker/Dockerfile .
+
+# Run the pipeline against `target` with the optional Rust toolchain.
+run-rust: image-rust
+    @test -d "{{target}}" || (echo "target repo not found: {{target}}  (set with 'just run-rust target=/path')" && exit 1)
+    @mkdir -p "{{out}}" "$HOME/.local/share/opencode" "$HOME/.cache/opencode"
+    docker run --rm \
+      --cap-add=NET_ADMIN \
+      {{auth}} \
+      -v "$(realpath '{{target}}')":/work/target:ro \
+      -v "$(realpath '{{out}}')":/work/out \
+      -v "$(realpath '{{config}}')":/opt/fee1dead/config/harness.toml:ro \
+      {{opencode_mounts}} \
+      {{skills_mount}} \
+      {{rust_image}}
 
 # Run the pipeline against `target` (default ./target-repo).
 run: image
