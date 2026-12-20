@@ -12,7 +12,10 @@ use std::time::Duration;
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 
-pub use provider::{ClaudeCodeConfig, ExecConfig, ExecOutput, OpenCodeConfig, ProviderConfig};
+pub use provider::{
+    ClaudeCodeConfig, CodexConfig, CyberAccessProgram, ExecConfig, ExecOutput, OpenCodeConfig,
+    ProviderConfig,
+};
 pub use report::ReportConfig;
 pub use stage::{Stage, StagesConfig};
 
@@ -191,6 +194,13 @@ impl Config {
         for (name, provider) in &self.providers {
             provider.validate(name)?;
         }
+        if let ProviderConfig::Codex(codex) = self.default_provider() {
+            ensure!(
+                !self.run.fork_hunters || codex.bypass_sandbox,
+                "Codex with run.fork_hunters = true requires providers.{}.bypass_sandbox = true because a sandboxed fork cannot write the separate answer directory; alternatively set run.fork_hunters = false to keep sandboxing (salvage forks can still fail fast). Use bypass_sandbox = true only inside an appropriate external Docker security boundary",
+                self.provider.default
+            );
+        }
         ensure!(
             !self.firewall.allow.is_empty(),
             "firewall.allow must list at least one host (default-deny egress)"
@@ -311,10 +321,8 @@ type = "opencode"
 model = "anthropic/claude-opus-5"
 
 [providers.codex]
-type = "exec"
-command = "codex"
-args = ["exec", "--cd", "{working_dir}", "{prompt}"]
-output = "json"
+type = "codex"
+model = "configured-model"
 
 [firewall]
 allow = ["api.anthropic.com"]
@@ -346,7 +354,7 @@ enabled = ["recon", "hunt", "validate", "report"]
             cfg.default_provider(),
             ProviderConfig::ClaudeCode(_)
         ));
-        assert!(matches!(cfg.providers["codex"], ProviderConfig::Exec(_)));
+        assert!(matches!(cfg.providers["codex"], ProviderConfig::Codex(_)));
         assert!(matches!(cfg.report, ReportConfig::Sqlite { .. }));
         assert_eq!(
             cfg.stages.enabled,
@@ -375,6 +383,46 @@ enabled = ["recon", "hunt", "validate", "report"]
     fn a_misconfigured_alternative_provider_fails_before_it_is_selected() {
         let bad = VALID.replace("\"anthropic/claude-opus-5\"", "\"kimi-k3\"");
         assert!(load_err(&bad).contains("providers.opencode.model"));
+    }
+
+    #[test]
+    fn codex_is_a_builtin_provider_with_per_stage_model_overrides() {
+        let configured = VALID
+            .replace("default = \"claude-code\"", "default = \"codex\"")
+            .replace("concurrency = 8", "concurrency = 8\nfork_hunters = false")
+            .replace("enabled = [\"recon\", \"hunt\", \"validate\", \"report\"]", "enabled = [\"recon\", \"hunt\", \"validate\", \"report\"]\n\n[stages.models]\nhunt = \"stage-model\"");
+        let cfg = load(&configured).unwrap();
+        assert!(matches!(cfg.default_provider(), ProviderConfig::Codex(_)));
+        assert_eq!(cfg.stage_model(Stage::Hunt).as_deref(), Some("stage-model"));
+        assert_eq!(cfg.stage_model(Stage::Recon), None);
+    }
+
+    #[test]
+    fn codex_sandbox_and_fork_choices_are_validated_at_config_load() {
+        let codex = VALID.replace("default = \"claude-code\"", "default = \"codex\"");
+        let error = load_err(&codex);
+        assert!(error.contains("run.fork_hunters"), "got: {error}");
+        assert!(error.contains("bypass_sandbox"), "got: {error}");
+
+        let sandboxed_without_forks =
+            codex.replace("concurrency = 8", "concurrency = 8\nfork_hunters = false");
+        assert!(load(&sandboxed_without_forks).is_ok());
+
+        let forks_with_explicit_bypass = codex.replace(
+            "model = \"configured-model\"",
+            "model = \"configured-model\"\nbypass_sandbox = true",
+        );
+        assert!(load(&forks_with_explicit_bypass).is_ok());
+    }
+
+    #[test]
+    fn rejects_unknown_cyber_access_program_at_config_load() {
+        let bad = VALID.replace(
+            "type = \"codex\"\nmodel = \"configured-model\"",
+            "type = \"codex\"\ncyber_access_program = \"not-a-program\"",
+        );
+        let error = load_err(&bad);
+        assert!(error.contains("not-a-program"), "got: {error}");
     }
 
     #[test]

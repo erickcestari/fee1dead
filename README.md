@@ -1,7 +1,7 @@
 # fee1dead
 
 fee1dead is a vulnerability discovery harness. It drives AI coding CLIs
-(Claude Code, opencode, or any CLI described in config) through a staged
+(Claude Code, Codex, opencode, or any CLI described in config) through a staged
 pipeline, runs many narrow agent tasks in parallel, and turns their output into
 schema-validated findings. The orchestrator schedules agents and never hunts
 bugs itself. It is based on Cloudflare's
@@ -9,14 +9,17 @@ bugs itself. It is based on Cloudflare's
 
 ## Run
 
-The container is the security boundary. Agents run with
-`--dangerously-skip-permissions`, and a default-deny egress firewall lets them
-reach only the hosts in `[firewall].allow`. The firewall needs
+The container is the security boundary. Claude Code runs with
+`--dangerously-skip-permissions`; Codex keeps its own approvals and sandbox
+unless explicitly configured to bypass them. A default-deny egress firewall lets
+agents reach only the hosts in `[firewall].allow`. The firewall needs
 `--cap-add=NET_ADMIN`; the container does not need `--privileged`.
 
 ```sh
-just image                      # build
-just run target=/path/to/repo   # mount a local repo
+just image                              # build (Codex is not installed by default)
+just target=/path/to/repo run           # mount a local repo
+CODEX_VERSION=latest just target=/path/to/repo run  # optionally include Codex
+# Equivalent just-variable form: just --set CODEX_VERSION latest --set target /path/to/repo run
 just run-clone                  # clone [target].repo instead
 just resume                     # continue the last run in ./out
 just run-nofw                   # no firewall, local debugging only
@@ -27,20 +30,31 @@ Or directly:
 
 ```sh
 docker build -t fee1dead -f docker/Dockerfile .
+# Optional: include the Codex CLI (choose a version, e.g. latest or a pin).
+docker build --build-arg CODEX_VERSION=latest -t fee1dead -f docker/Dockerfile .
 docker run --rm --cap-add=NET_ADMIN \
   -e ANTHROPIC_API_KEY \
+  -e OPENAI_API_KEY \
   -v /path/to/repo:/work/target:ro \
   -v "$PWD/out":/work/out \
   fee1dead
 ```
 
-Authenticate with `ANTHROPIC_API_KEY`, or on a Pro or Max plan with the
-`CLAUDE_CODE_OAUTH_TOKEN` that `claude setup-token` prints. The `just` recipes
-forward whichever is set, including from `.env`.
+Authenticate Claude Code with `ANTHROPIC_API_KEY`, or on a Pro or Max plan
+with the `CLAUDE_CODE_OAUTH_TOKEN` that `claude setup-token` prints. Codex can
+use `OPENAI_API_KEY`. The `just` recipes forward whichever configured variable
+is set, including from `.env`; they do not mount Codex's host credential files.
 
 The image ships Claude Code, opencode, Go, Python with uv, and build-essential,
-so hunters can build PoCs. A toolchain that fetches at run time needs its hosts
-allowed, such as `proxy.golang.org`, `sum.golang.org`, or `pypi.org`.
+so hunters can build PoCs. Codex CLI is optional at image build time; `just image`
+and the recipes that depend on it install Codex only when `CODEX_VERSION` is set,
+for example `CODEX_VERSION=latest just target=/path/to/repo run` or
+`just --set CODEX_VERSION latest --set target /path/to/repo run`. The default is empty,
+so users who do not configure Codex do not install its CLI. For direct Docker
+builds, set `--build-arg CODEX_VERSION=...`. Go stays available with either image
+configuration. A toolchain that fetches at run time
+needs its hosts allowed, such as `proxy.golang.org`, `sum.golang.org`, or
+`pypi.org`.
 
 ## Pipeline
 
@@ -151,14 +165,33 @@ fee1dead run --resume --config config/harness.toml
 
 ### Providers
 
-`provider.default` names a `[providers.*]` block. `claude-code` and `opencode`
-are built in. Any other CLI is a `type = "exec"` block whose `args` take
-`{prompt}` and `{working_dir}`.
+`provider.default` names a `[providers.*]` block. `claude-code`, `codex`, and
+`opencode` are built in. Any other CLI is a `type = "exec"` block whose `args`
+take `{prompt}` and `{working_dir}`.
 
 `[stages.models]` overrides the model for `recon`, `hunt`, `critic`,
 `validate`, or `skip-reported`. Keep `hunt`, `critic`, and `recon` on one
 model, because a forked agent reuses recon's prompt cache only on the same
 model.
+
+For Codex, install the CLI in the image with `--build-arg CODEX_VERSION=...`.
+The CLI accepts a provider `model` and the harness passes each stage's `effort`
+as `model_reasoning_effort`. Optional `cyber_access_program` is passed through
+as `--cyber-access-program`; accepted values are `standard`, `daybreak_blue`,
+and `daybreak_red`. `extra_args` are appended to its command. Allow
+`api.openai.com` in `[firewall].allow` when using the OpenAI API. Codex JSONL
+reports token usage but not dollar cost, so the report leaves USD cost unknown
+(null), rather than treating it as zero. Codex's own approvals and sandbox stay
+enabled unless `bypass_sandbox = true` is set. Because `run.fork_hunters`
+defaults to true and sandboxed Codex forks cannot write the separate per-agent
+answer directory, config validation rejects that combination. For sandboxed
+Codex, set `run.fork_hunters = false`; a salvage repair that needs a fork still
+fails fast rather than silently widening sandbox access. To use forked hunters,
+explicitly set `bypass_sandbox = true` only inside an appropriate external
+Docker security boundary. Codex does not use `--add-dir` for configured
+read-only reference directories. Codex authentication is not mounted from the
+host: pass `OPENAI_API_KEY` explicitly or arrange authentication inside the
+container.
 
 For opencode:
 
@@ -170,14 +203,14 @@ For opencode:
 - opencode handles its own auth: an API key in the environment, or
   `~/.local/share/opencode`, which the `just` recipes mount.
 
-| | claude-code | opencode |
-|-|-------------|----------|
-| Forked hunters | yes | yes |
-| Tool deny-list | enforced | ignored |
-| Reasoning effort | set per stage | fixed `variant` from config |
-| [Skills](#skills) | loaded natively | read from the `SKILL.md` path in the prompt |
-| `max_weekly_usage_pct` | yes (subscription auth) | no |
-| `skip-reported` default model | `claude-haiku-4-5` | the provider's `model` |
+| | claude-code | codex | opencode |
+|-|-------------|-------|----------|
+| Forked hunters | yes | only with `bypass_sandbox` | yes |
+| Tool deny-list | enforced | ignored | ignored |
+| Reasoning effort | set per stage | set per stage | fixed `variant` from config |
+| [Skills](#skills) | loaded natively | read from the `SKILL.md` path in the prompt | read from the `SKILL.md` path in the prompt |
+| `max_weekly_usage_pct` | yes (subscription auth) | no | no |
+| `skip-reported` default model | `claude-haiku-4-5` | provider/CLI default | the provider's `model` |
 
 ### Target
 

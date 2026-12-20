@@ -2,6 +2,7 @@
 //! their CLI's events; any other CLI is a `type = "exec"` config block.
 
 mod claude_code;
+mod codex;
 mod error;
 mod final_output;
 mod generic_exec;
@@ -24,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::ProviderConfig;
 
 pub use claude_code::ClaudeCodeRunner;
+pub use codex::CodexRunner;
 pub use error::{ProviderError, is_rate_limited, is_usage_limited, timed_out_session};
 pub use generic_exec::ExecRunner;
 #[cfg(any(test, feature = "mock-runner"))]
@@ -133,6 +135,7 @@ pub fn build_runner(name: &str, cfg: &ProviderConfig) -> Arc<dyn AgentRunner> {
     match cfg {
         ProviderConfig::ClaudeCode(c) => Arc::new(ClaudeCodeRunner::new(name, c.clone())),
         ProviderConfig::OpenCode(c) => Arc::new(OpenCodeRunner::new(name, c.clone())),
+        ProviderConfig::Codex(c) => Arc::new(CodexRunner::new(name, c.clone())),
         ProviderConfig::Exec(c) => Arc::new(ExecRunner::new(name, c.clone())),
     }
 }

@@ -112,7 +112,7 @@ pub(super) fn usage(event: &Value) -> Option<Usage> {
         return None;
     }
     Some(Usage {
-        total_cost_usd: event["total_cost_usd"].as_f64().unwrap_or(0.0),
+        total_cost_usd: event["total_cost_usd"].as_f64(),
         input_tokens: tokens(event, "/usage/input_tokens"),
         output_tokens: tokens(event, "/usage/output_tokens"),
         cache_read_input_tokens: tokens(event, "/usage/cache_read_input_tokens"),

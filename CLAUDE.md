@@ -23,8 +23,8 @@ schema-validated findings. See `README.md` for the user-facing overview.
 ## Architecture (where things live)
 
 - `src/provider/` — `AgentRunner` trait + `AgentRequest`/`AgentResult`. The only
-  seam to any AI CLI. `claude_code.rs` and `opencode.rs` are the built-in
-  adapters: each folds its CLI's events through a `StreamObserver`, while
+  seam to any AI CLI. `claude_code.rs`, `codex.rs`, and `opencode.rs` are the
+  built-in adapters: each folds its CLI's events through a `StreamObserver`, while
   `stream.rs` owns the shared spawn/tee/timeout loop and `final_output.rs` the
   answer-file contract; `error.rs` classifies quota vs throttle vs timeout.
   `process.rs` runs each agent in its own process group, so a kill also stops

@@ -39,6 +39,10 @@ RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}
 ARG OPENCODE_VERSION=1.18.11
 RUN npm install -g opencode-ai@${OPENCODE_VERSION}
 
+# Codex is optional so users do not need its CLI or auth unless configured.
+ARG CODEX_VERSION=
+RUN if [ -n "${CODEX_VERSION}" ]; then npm install -g "@openai/codex@${CODEX_VERSION}"; fi
+
 # rtk compresses dev-command output to cut agent tokens; wired in below.
 ARG RTK_VERSION=v1.2.0
 RUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh \

@@ -69,17 +69,32 @@ model   = "anthropic/claude-opus-5"
 auto    = true
 extra_args = []
 
-# Any other CLI, no Rust needed.
+# Built-in Codex adapter (the optional CLI install is controlled by
+# CODEX_VERSION at Docker build time).
 # [providers.codex]
+# type = "codex"
+# model = "your-model-id"
+# cyber_access_program = "daybreak_blue" # optional: standard/daybreak_blue/daybreak_red
+# bypass_sandbox = false
+# extra_args = []
+# With sandboxing enabled, set run.fork_hunters = false: Codex forks cannot
+# grant the separate per-agent answer directory writable access. Config load
+# rejects sandboxed Codex with the default run.fork_hunters = true.
+# Alternatively, explicitly set bypass_sandbox = true only inside an
+# appropriate external Docker security boundary to support forks.
+
+# Any other CLI, no Rust needed.
+# [providers.other]
 # type    = "exec"
-# command = "codex"
-# args    = ["exec", "--cd", "{working_dir}", "{prompt}"]
+# command = "some-cli"
+# args    = ["--working-dir", "{working_dir}", "{prompt}"]
 # output  = "json"
 
 [firewall]
 # Default-deny egress; only these hosts are reachable.
 allow = [
   "api.anthropic.com",
+  # "api.openai.com", # Codex API access
   "registry.npmjs.org",
   "static.crates.io",
   "index.crates.io",

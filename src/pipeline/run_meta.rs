@@ -29,6 +29,9 @@ pub(super) struct RunMeta {
     /// opencode's effort knob, used in place of each stage's `effort`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variant: Option<String>,
+    /// Codex's optional cyber access program, independent of OpenCode's variant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cyber_access_program: Option<String>,
     pub stages: Vec<StageMeta>,
 }
 
@@ -64,10 +67,16 @@ pub(super) struct StageMeta {
 
 impl RunMeta {
     fn collect(cfg: &Config, run_id: String) -> Self {
-        let (provider_model, variant) = match cfg.default_provider() {
-            ProviderConfig::ClaudeCode(c) => (c.model.clone(), None),
-            ProviderConfig::OpenCode(c) => (c.model.clone(), c.variant.clone()),
-            ProviderConfig::Exec(_) => (None, None),
+        let (provider_model, variant, cyber_access_program) = match cfg.default_provider() {
+            ProviderConfig::ClaudeCode(c) => (c.model.clone(), None, None),
+            ProviderConfig::OpenCode(c) => (c.model.clone(), c.variant.clone(), None),
+            ProviderConfig::Codex(c) => (
+                c.model.clone(),
+                None,
+                c.cyber_access_program
+                    .map(|program| program.as_str().to_string()),
+            ),
+            ProviderConfig::Exec(_) => (None, None, None),
         };
         let mut stages: Vec<StageMeta> = Vec::new();
         for &stage in &cfg.stages.enabled {
@@ -92,6 +101,7 @@ impl RunMeta {
                 .map(|dir| Checkout::of(dir, &cfg.reference.repo, &cfg.reference.git_ref)),
             provider: cfg.provider.default.clone(),
             variant,
+            cyber_access_program,
             stages,
         }
     }
@@ -141,6 +151,20 @@ mod tests {
     use super::*;
 
     fn config(target_dir: &Path, stages: &str) -> Config {
+        config_with_provider(
+            target_dir,
+            stages,
+            "claude-code",
+            "type = \"claude-code\"\nmodel = \"claude-opus-5\"",
+        )
+    }
+
+    fn config_with_provider(
+        target_dir: &Path,
+        stages: &str,
+        provider: &str,
+        provider_fields: &str,
+    ) -> Config {
         toml::from_str(&format!(
             r#"
 [run]
@@ -148,10 +172,9 @@ target_dir = {target:?}
 scratch_root = "/tmp/s"
 out_dir = "/tmp/o"
 [provider]
-default = "claude-code"
-[providers.claude-code]
-type = "claude-code"
-model = "claude-opus-5"
+default = "{provider}"
+[providers.{provider}]
+{provider_fields}
 [firewall]
 allow = ["x"]
 [report]
@@ -190,6 +213,69 @@ models = {{ validate = "claude-sonnet-5" }}
         assert_eq!(meta.provider, "claude-code");
         assert_eq!(meta.target.commit, None);
         assert!(meta.reference.is_none());
+    }
+
+    #[test]
+    fn codex_provider_model_is_recorded_for_each_stage() {
+        let cfg = config_with_provider(
+            Path::new("/nonexistent"),
+            r#""recon", "hunt", "validate""#,
+            "codex",
+            "type = \"codex\"\nmodel = \"configured-model\"",
+        );
+        let meta = RunMeta::collect(&cfg, "R".into());
+        let models: Vec<(Stage, Option<&str>)> = meta
+            .stages
+            .iter()
+            .map(|stage| (stage.stage, stage.model.as_deref()))
+            .collect();
+        assert_eq!(
+            models,
+            [
+                (Stage::Recon, Some("configured-model")),
+                (Stage::Hunt, Some("configured-model")),
+                (Stage::Validate, Some("claude-sonnet-5")),
+            ]
+        );
+        assert_eq!(meta.provider, "codex");
+        assert_eq!(meta.variant, None);
+    }
+
+    #[test]
+    fn records_codex_cyber_access_program_separately_and_round_trips() {
+        let cfg = config_with_provider(
+            Path::new("/nonexistent"),
+            r#""recon""#,
+            "codex",
+            "type = \"codex\"\ncyber_access_program = \"daybreak_red\"",
+        );
+        let meta = RunMeta::collect(&cfg, "R".into());
+        assert_eq!(meta.cyber_access_program.as_deref(), Some("daybreak_red"));
+        assert_eq!(meta.variant, None);
+
+        let json = serde_json::to_string(&meta).unwrap();
+        assert!(
+            json.contains("\"cyber_access_program\":\"daybreak_red\""),
+            "{json}"
+        );
+        let back: RunMeta = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.cyber_access_program.as_deref(), Some("daybreak_red"));
+        assert_eq!(back.variant, None);
+    }
+
+    #[test]
+    fn absent_cyber_access_program_is_omitted_and_old_metadata_deserializes() {
+        let meta = RunMeta::collect(&config(Path::new("/nonexistent"), r#""recon""#), "R".into());
+        assert_eq!(meta.cyber_access_program, None);
+
+        let mut legacy = serde_json::to_value(&meta).unwrap();
+        assert!(legacy.get("cyber_access_program").is_none());
+        legacy
+            .as_object_mut()
+            .unwrap()
+            .remove("cyber_access_program");
+        let back: RunMeta = serde_json::from_value(legacy).unwrap();
+        assert_eq!(back.cyber_access_program, None);
     }
 
     #[test]

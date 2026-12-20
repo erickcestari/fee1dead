@@ -1,9 +1,11 @@
 # fee1dead task runner. Run `just` to list recipes.
 
-# Optional .env with ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN.
+# Optional .env with ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, or OPENAI_API_KEY.
 set dotenv-load := true
 
 image := "fee1dead"
+# Optional Codex CLI version; empty keeps the default image Codex-free.
+CODEX_VERSION := env_var_or_default("CODEX_VERSION", "")
 # Mounted read-only at /work/target.
 target := justfile_directory() / "target-repo"
 # Mounted at /work/out.
@@ -13,7 +15,7 @@ config := justfile_directory() / "config" / "harness.toml"
 # Your skills, mounted read-only where the agents load them, if present.
 skills := justfile_directory() / "skills"
 # `-e VAR` forwards only what is set.
-auth := "-e ANTHROPIC_API_KEY -e CLAUDE_CODE_OAUTH_TOKEN"
+auth := "-e ANTHROPIC_API_KEY -e CLAUDE_CODE_OAUTH_TOKEN -e OPENAI_API_KEY"
 
 # List available recipes.
 default:
@@ -40,9 +42,10 @@ opencode_mounts := '-v "$HOME/.local/share/opencode":/home/agent/.local/share/op
 skills_mount := '$([ -d "' + skills + '" ] && echo "-v $(realpath "' + skills + '"):/home/agent/.claude/skills:ro")'
 
 # Build the image with the host uid/gid, so out/ stays yours. The dirty check
-# covers the same inputs as build.rs.
+# covers the same inputs as build.rs. Set CODEX_VERSION to optionally install Codex.
 image:
     docker build -t {{image}} \
+      --build-arg CODEX_VERSION="{{CODEX_VERSION}}" \
       --build-arg HOST_UID="$(id -u)" \
       --build-arg HOST_GID="$(id -g)" \
       --build-arg FEE1DEAD_SHA="$(git rev-parse HEAD)$(git diff --quiet HEAD -- src prompts schema Cargo.toml Cargo.lock || echo -dirty)" \
