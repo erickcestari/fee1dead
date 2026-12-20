@@ -1,6 +1,7 @@
 # fee1dead task runner. Run `just` to list recipes.
 
-# Optional .env with ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN.
+# Optional .env with ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, or
+# NUMES_API_KEY.
 set dotenv-load := true
 
 image := "fee1dead"
@@ -13,7 +14,7 @@ config := justfile_directory() / "config" / "harness.toml"
 # Your skills, mounted read-only where the agents load them, if present.
 skills := justfile_directory() / "skills"
 # `-e VAR` forwards only what is set.
-auth := "-e ANTHROPIC_API_KEY -e CLAUDE_CODE_OAUTH_TOKEN"
+auth := "-e ANTHROPIC_API_KEY -e CLAUDE_CODE_OAUTH_TOKEN -e NUMES_API_KEY"
 
 # List available recipes.
 default:

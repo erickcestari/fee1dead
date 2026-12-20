@@ -3,4 +3,5 @@
 out
 /config/*
 !/config/harness.toml
+!/config/opencode.numes.example.json
 /skills

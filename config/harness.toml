@@ -86,6 +86,8 @@ allow = [
   # opencode also needs:
   # "models.dev",
   # "opencode.ai",
+  # Numes.ai's OpenAI-compatible API:
+  # "api.numes.ai",
   # [target].repo / [reference] / github sink:
   # "github.com",
   # "codeload.github.com",
