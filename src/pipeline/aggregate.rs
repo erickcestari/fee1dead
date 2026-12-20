@@ -101,7 +101,7 @@ struct Summary {
     cost: Option<Cost>,
 }
 
-/// Spend summed from the agents' stream logs.
+/// Cost and token usage reported by the agents' stream logs.
 #[derive(Debug, Serialize)]
 struct Cost {
     total: StageCost,
@@ -130,20 +130,35 @@ impl Cost {
 struct StageCost {
     /// Agent runs; a repair turn counts as its own.
     runs: usize,
-    /// Runs whose log reports no usage, e.g. a claude agent killed at its
-    /// timeout. Their spend is missing from the sums below.
+    /// Runs whose log reports no usage, e.g. an agent killed at its timeout.
     #[serde(skip_serializing_if = "is_zero")]
     unpriced: usize,
+    /// Runs with token usage but no reported monetary cost.
+    #[serde(skip_serializing_if = "is_zero")]
+    unknown_cost: usize,
     #[serde(flatten)]
     usage: Usage,
 }
 
 impl StageCost {
     fn add(&mut self, usage: Option<Usage>) {
+        let first_run = self.runs == 0;
         self.runs += 1;
         match usage {
-            Some(usage) => self.usage += usage,
-            None => self.unpriced += 1,
+            Some(usage) => {
+                if usage.total_cost_usd.is_none() {
+                    self.unknown_cost += 1;
+                }
+                if first_run {
+                    self.usage = usage;
+                } else {
+                    self.usage += usage;
+                }
+            }
+            None => {
+                self.unpriced += 1;
+                self.usage.total_cost_usd = None;
+            }
         }
     }
 }
@@ -544,16 +559,36 @@ mod tests {
         assert!(at("recon") < at("hunt"), "{text}");
         let report: serde_json::Value = serde_json::from_str(&text).unwrap();
         let cost = &report["summary"]["cost"];
-        assert_eq!(cost["total"]["total_cost_usd"], 2.75);
+        assert!(cost["total"]["total_cost_usd"].is_null());
         assert_eq!(cost["total"]["input_tokens"], 30);
         let stages: Vec<&String> = cost["by_stage"].as_object().unwrap().keys().collect();
         assert_eq!(stages.len(), 2);
         let hunt = &cost["by_stage"]["hunt"];
-        assert_eq!(
-            (&hunt["runs"], &hunt["unpriced"], &hunt["total_cost_usd"]),
-            (&json!(3), &json!(1), &json!(0.75))
-        );
+        assert_eq!((&hunt["runs"], &hunt["unpriced"]), (&json!(3), &json!(1)));
+        assert!(hunt["total_cost_usd"].is_null());
         assert!(cost["by_stage"]["recon"].get("unpriced").is_none());
+    }
+
+    #[test]
+    fn reports_token_usage_without_inventing_a_monetary_cost() {
+        let tmp = tempfile::tempdir().unwrap();
+        let artifacts = Artifacts::new(tmp.path()).unwrap();
+        let path = artifacts.log_path("hunt-T-0001.jsonl");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            path,
+            r#"{"type":"turn.completed","usage":{"input_tokens":5,"cached_input_tokens":3,"output_tokens":2}}"#,
+        )
+        .unwrap();
+        write_report(&artifacts).unwrap();
+
+        let report: serde_json::Value =
+            serde_json::from_str(&artifacts.read_text(names::REPORT_JSON).unwrap()).unwrap();
+        let hunt = &report["summary"]["cost"]["by_stage"]["hunt"];
+        assert_eq!(hunt["unknown_cost"], 1);
+        assert!(hunt["total_cost_usd"].is_null());
+        assert_eq!(hunt["input_tokens"], 5);
+        assert_eq!(hunt["output_tokens"], 2);
     }
 
     #[test]

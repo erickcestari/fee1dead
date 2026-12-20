@@ -8,6 +8,7 @@ pub enum ProviderConfig {
     ClaudeCode(ClaudeCodeConfig),
     #[serde(rename = "opencode")]
     OpenCode(OpenCodeConfig),
+    Codex(CodexConfig),
     /// Any other CLI, described by a command template.
     Exec(ExecConfig),
 }
@@ -45,6 +46,35 @@ impl Default for OpenCodeConfig {
             variant: None,
             auto: true,
             extra_args: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CodexConfig {
+    pub model: Option<String>,
+    /// Codex's optional OpenAI Daybreak integration flag.
+    pub cyber_access_program: Option<CyberAccessProgram>,
+    /// Whether Codex should bypass its own approvals and sandbox.
+    pub bypass_sandbox: bool,
+    pub extra_args: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CyberAccessProgram {
+    Standard,
+    DaybreakBlue,
+    DaybreakRed,
+}
+
+impl CyberAccessProgram {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::DaybreakBlue => "daybreak_blue",
+            Self::DaybreakRed => "daybreak_red",
         }
     }
 }
@@ -90,7 +120,7 @@ impl ProviderConfig {
                     );
                 }
             }
-            ProviderConfig::Exec(_) => {}
+            ProviderConfig::Codex(_) | ProviderConfig::Exec(_) => {}
         }
         Ok(())
     }
@@ -129,9 +159,60 @@ mod tests {
     }
 
     #[test]
+    fn codex_config_defaults_and_parses_optional_settings() {
+        let ProviderConfig::Codex(defaults) = parse("type = \"codex\"") else {
+            panic!("expected codex");
+        };
+        assert!(defaults.model.is_none());
+        assert!(defaults.cyber_access_program.is_none());
+        assert!(!defaults.bypass_sandbox);
+        assert!(defaults.extra_args.is_empty());
+
+        let ProviderConfig::Codex(configured) = parse(
+            r#"type = "codex"
+model = "gpt-model"
+cyber_access_program = "daybreak_blue"
+bypass_sandbox = true"#,
+        ) else {
+            panic!("expected codex");
+        };
+        assert_eq!(configured.model.as_deref(), Some("gpt-model"));
+        assert_eq!(
+            configured.cyber_access_program,
+            Some(CyberAccessProgram::DaybreakBlue)
+        );
+        assert!(configured.bypass_sandbox);
+    }
+
+    #[test]
+    fn cyber_access_program_accepts_only_supported_values() {
+        for (value, expected) in [
+            ("standard", CyberAccessProgram::Standard),
+            ("daybreak_blue", CyberAccessProgram::DaybreakBlue),
+            ("daybreak_red", CyberAccessProgram::DaybreakRed),
+        ] {
+            let configured = parse(&format!(
+                "type = \"codex\"\ncyber_access_program = \"{value}\""
+            ));
+            let ProviderConfig::Codex(configured) = configured else {
+                panic!("expected codex");
+            };
+            assert_eq!(configured.cyber_access_program, Some(expected));
+            assert_eq!(expected.as_str(), value);
+        }
+    }
+
+    #[test]
     fn rejects_unknown_keys_inside_a_provider_block() {
         assert!(toml::from_str::<ProviderConfig>("type = \"opencode\"\nmodle = \"x\"").is_err());
         assert!(toml::from_str::<ProviderConfig>("type = \"claude-code\"\nmax_turns = 9").is_err());
+        assert!(toml::from_str::<ProviderConfig>("type = \"codex\"\nmodle = \"x\"").is_err());
+        assert!(
+            toml::from_str::<ProviderConfig>(
+                "type = \"codex\"\ncyber_access_program = \"unknown\""
+            )
+            .is_err()
+        );
     }
 
     #[test]

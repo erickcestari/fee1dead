@@ -122,7 +122,7 @@ pub(super) fn usage(event: &Value) -> Option<Usage> {
     }
     let part = &event["part"];
     Some(Usage {
-        total_cost_usd: part["cost"].as_f64().unwrap_or(0.0),
+        total_cost_usd: part["cost"].as_f64(),
         input_tokens: tokens(part, "/tokens/input"),
         // Billed as output.
         output_tokens: tokens(part, "/tokens/output") + tokens(part, "/tokens/reasoning"),
