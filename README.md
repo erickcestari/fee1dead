@@ -21,6 +21,8 @@ just run-clone                  # clone [target].repo instead
 just resume                     # continue the last run in ./out
 just run-nofw                   # no firewall, local debugging only
 just shell
+just image-rust                 # opt-in image with Rust/Cargo for PoC builds
+just run-rust target=/path/to/repo
 ```
 
 Or directly:
@@ -38,9 +40,14 @@ Authenticate with `ANTHROPIC_API_KEY`, or on a Pro or Max plan with the
 `CLAUDE_CODE_OAUTH_TOKEN` that `claude setup-token` prints. The `just` recipes
 forward whichever is set, including from `.env`.
 
-The image ships Claude Code, opencode, Go, Python with uv, and build-essential,
-so hunters can build PoCs. A toolchain that fetches at run time needs its hosts
-allowed, such as `proxy.golang.org`, `sum.golang.org`, or `pypi.org`.
+The default image ships Claude Code, opencode, Go, Python with uv, and
+build-essential, so hunters can build Go and native PoCs. `just image` and
+`just run` use this Go-only image. For Rust PoC builds, `just image-rust` builds
+an opt-in variant that reuses the builder's Rust toolchain; `just run-rust`
+uses it. Cargo's writable cache is under `/home/agent/.cargo`. A toolchain that
+fetches dependencies at run time needs its hosts allowed, such as
+`proxy.golang.org`, `sum.golang.org`, `index.crates.io`, `static.crates.io`, or
+`pypi.org`.
 
 ## Pipeline
 
